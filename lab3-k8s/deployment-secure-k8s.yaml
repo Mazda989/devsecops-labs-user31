@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: secured-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: my-container # ใช้ชื่อนี้ในการ exec
+        image: app-bad:v1 # ใช้ Image ที่ไม่ปลอดภัย (เพื่อทดสอบการจำกัดสิทธิ์จาก K8s)
+        
+        # แก้ไข CrashLoopBackOff: สั่งให้รัน Process ที่รันยาวนาน
+        command: ["/bin/bash"] 
+        args: ["-c", "sleep infinity"] 
+
+        volumeMounts:
+        - mountPath: /tmp/log # ตำแหน่งที่อนุญาตให้เขียน Log
+          name: log-volume
+        
+        securityContext: # <--- การบังคับใช้ Least Privilege
+          readOnlyRootFilesystem: true 
+          runAsNonRoot: true         
+          runAsUser: 65534 # กำหนด UID (ควรเป็น Non-root ที่มีอยู่ใน Image)
+          
+      volumes:
+      - name: log-volume
+        emptyDir: {} # Volume ชั่วคราวสำหรับ Log
