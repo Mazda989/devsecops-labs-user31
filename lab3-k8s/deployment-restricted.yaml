@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: secured-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: my-container # ใช้ชื่อนี้ในการ exec
+        image: app-good:v1 # ใช้ Image ที่ไม่ปลอดภัย (เพื่อทดสอบการจำกัดสิทธิ์จาก K8s)
+        imagePullPolicy: Never      
+        ports:
+        - containerPort: 8080
+        volumeMounts:
+        - mountPath: /tmp/log
+          name: log-volume
+        securityContext: # <--- การบังคับใช้ Least Privilege
+          readOnlyRootFilesystem: true 
+          runAsNonRoot: true         
+          runAsUser: 65534 # กำหนด UID (ควรเป็น Non-root ที่มีอยู่ใน Image)
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+      volumes:
+      - name: log-volume
+        emptyDir: {}    
