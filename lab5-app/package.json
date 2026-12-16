@@ -7,7 +7,7 @@
     "test": "jest --coverage --forceExit"
   },
   "dependencies": {
-    "express": "^4.22.3"
+    "express": "4.16.4"
   },
   "devDependencies": {
     "jest": "^30.5.0",
@@ -15,9 +15,6 @@
   },
   "jest": {
     "testEnvironment": "node",
-    "coverageReporters": [
-      "lcov",
-      "text-summary"
-    ]
+    "coverageReporters": ["lcov", "text-summary"]
   }
 }
