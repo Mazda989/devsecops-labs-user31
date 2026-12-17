@@ -1,0 +1,51 @@
+pipeline {
+  agent { label 'linux-terraform' }
+  parameters {
+    choice(name: 'ACTION', choices: ['apply', 'destroy'], description: 'apply = สร้าง/อัปเดต, destroy = ลบ')
+  }
+  environment {
+    ARM_USE_MSI         = 'true'
+    ARM_SUBSCRIPTION_ID = '12fa89ac-0eb4-4b94-97d2-c31bdbe099d3'
+    TF_IN_AUTOMATION = 'true'
+  }
+  options{
+    timeout(time: 30, unit: 'MINUTES')
+    disableConcurrentBuilds()
+  }
+  stages {
+    stage('Init')     { steps { dir('lab4-iac') { sh 'terraform init -input=false' } } }
+    stage('IaC Scan') 
+    { 
+        steps 
+        { 
+            sh 'checkov -d lab4-iac --framework terraform --compact --check CKV_AZURE_10,CKV_AZURE_190,CKV_AZURE_59' 
+        } 
+    }
+    stage('Plan')     
+    { 
+        steps
+        {
+            dir('lab4-iac') 
+            {
+                script
+                {
+                    def destroyFlag = params.ACTION == 'destroy' ? '-destroy' : ''
+                    sh "terraform plan -input=false ${destroyFlag} -out tf.plan"
+                }
+            }
+        }
+    }
+    stage('Approve')  { steps { input message: "Apply this plan (${params.ACTION}) to Azure?" } }
+    stage('Apply')    
+    { 
+        steps
+        {
+            dir('lab4-iac') 
+            {
+                sh 'terraform apply -input=false tf.plan'
+            }
+        }
+
+    }
+  }
+}
