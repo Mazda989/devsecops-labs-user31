@@ -80,8 +80,11 @@ jobs:
       - name: Port-forward for DAST
         run: |
           kubectl -n "$NS" port-forward svc/lab5-app 8080:80 > pf.log 2>&1 &
-          sleep 5
-          curl -sf http://localhost:8080/
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/ > /dev/null && { echo "app ready"; exit 0; }
+            sleep 1
+          done
+          echo "::error::port-forward ไม่พร้อม"; cat pf.log; exit 1
       - name: DAST (ZAP baseline)
         uses: zaproxy/action-baseline@v0.15.0
         timeout-minutes: 10
