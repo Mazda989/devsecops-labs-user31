@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab5-app
+  labels:
+    app: lab5-app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate                 # 1 replica: หยุดตัวเก่าก่อนเปิดตัวใหม่
+  selector:
+    matchLabels:
+      app: lab5-app
+  template:
+    metadata:
+      labels:
+        app: lab5-app
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: app
+        image: lab5-app            # workflow แทนด้วย image จริงใน ACR ก่อน apply
+        ports:
+        - containerPort: 3000
+        env:
+        - name: APP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: lab5-secret
+              key: APP_SECRET
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          periodSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
