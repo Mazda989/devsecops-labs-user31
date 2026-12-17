@@ -4,10 +4,10 @@ on:
     branches: [main]
     paths: ["lab5-app/**", ".github/workflows/lab5.yml", "sonar-project.properties"]
   workflow_dispatch:
- 
+
 permissions:
   contents: read
- 
+
 jobs:
   build_and_scan:
     runs-on: ubuntu-latest
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 0                 # Sonar ใช้ประวัติ git หา new code
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
@@ -28,12 +28,64 @@ jobs:
         run: npm ci
       - name: Unit tests + coverage
         run: npm test
-      - name: SonarQube Cloud Scan + Quality Gate
+      - name: SonarQube Cloud scan + quality gate
         uses: SonarSource/sonarqube-scan-action@v8
-        timeout-minutes: 8
+        timeout-minutes: 8               # ถ้าค้างให้ fail เอง (รอ gate ได้สูงสุด 5 นาที)
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: -Dsonar.qualitygate.wait=true
-      - name: Dependency Audit
+      - name: Dependency audit (production only)
         run: npm audit --omit=dev --audit-level=high
+
+  deploy:
+    needs: build_and_scan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: lab                     # ต้องตรงกับ federated credential
+    permissions:
+      contents: read
+      id-token: write                    # ขอ OIDC token จาก GitHub
+    env:
+      NS: ${{ vars.STUDENT_ID }}         # namespace = Student ID
+      IMAGE: acrdevsecopslab.azurecr.io/${{ vars.STUDENT_ID }}/lab5-app:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and push image
+        run: |
+          az acr login -n acrdevsecopslab
+          docker build -t "$IMAGE" lab5-app
+          docker push "$IMAGE"
+      - uses: azure/use-kubelogin@v1
+        with:
+          kubelogin-version: v0.2.22
+      - uses: azure/aks-set-context@v5
+        with:
+          resource-group: rg-devsecops-shared
+          cluster-name: aks-devsecops-lab
+          admin: "false"
+          use-kubelogin: "true"
+      - name: Deploy to AKS
+        run: |
+          kubectl -n "$NS" get secret lab5-secret > /dev/null || { echo "::error::ยังไม่ได้สร้าง secret lab5-secret ใน namespace $NS (ขั้น 5.6B ข้อ 2)"; exit 1; }
+          sed -i "s|image: lab5-app|image: $IMAGE|" lab5-app/k8s/deployment.yaml
+          kubectl -n "$NS" apply -f lab5-app/k8s/
+          kubectl -n "$NS" rollout status deployment/lab5-app --timeout=180s
+      - name: Port-forward for DAST
+        run: |
+          kubectl -n "$NS" port-forward svc/lab5-app 8080:80 > pf.log 2>&1 &
+          sleep 5
+          curl -sf http://localhost:8080/
+      - name: DAST (ZAP baseline)
+        uses: zaproxy/action-baseline@v0.15.0
+        timeout-minutes: 10
+        with:
+          target: http://localhost:8080
+          cmd_options: "-I"
+          allow_issue_writing: false
